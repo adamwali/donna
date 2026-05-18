@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Annotated
 
 import markdown as md
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 from zoneinfo import ZoneInfo
@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 from .config import settings
 from .db import compute_physio_streak, get_conn, utc_ago_iso
 from .vault import VaultManager
+from .verify import run_all as run_verify
 
 logger = logging.getLogger(__name__)
 TORONTO = ZoneInfo("America/Toronto")
@@ -253,3 +254,58 @@ def view_vault_file(
         "file.html",
         {"path": path, "content_html": html, "raw": content},
     )
+
+
+# ----------------------------------------------------------------------
+# /verify — integration health check
+# ----------------------------------------------------------------------
+
+
+@router.get("/verify", response_class=HTMLResponse)
+def verify_integrations(
+    request: Request, _user: Annotated[str, Depends(_auth)]
+):
+    """Probe each external integration and report status."""
+    results = run_verify()
+    return templates.TemplateResponse(
+        request,
+        "verify.html",
+        {"results": results, "all_ok": all(r["ok"] for r in results)},
+    )
+
+
+# ----------------------------------------------------------------------
+# /run/{capability} — manual trigger from the dashboard
+# ----------------------------------------------------------------------
+
+_CAPABILITY_RUNNERS = {
+    "heartbeat": "src.capabilities.heartbeat:run_heartbeat",
+    "morning_brief": "src.capabilities.morning_brief:run_morning_brief",
+    "inbox_triage": "src.capabilities.inbox_triage:run_inbox_triage",
+    "physio_check": "src.capabilities.physio_check:run_physio_check",
+    "nightly_extraction": (
+        "src.capabilities.nightly_extraction:run_nightly_extraction"
+    ),
+}
+
+
+def _resolve_runner(name: str):
+    if name not in _CAPABILITY_RUNNERS:
+        raise HTTPException(status_code=404, detail=f"unknown capability: {name}")
+    module_path, fn_name = _CAPABILITY_RUNNERS[name].split(":")
+    import importlib
+
+    return getattr(importlib.import_module(module_path), fn_name)
+
+
+@router.post("/run/{name}")
+def run_capability(
+    name: str,
+    background: BackgroundTasks,
+    _user: Annotated[str, Depends(_auth)],
+):
+    """Trigger a capability in the background. Returns immediately."""
+    runner = _resolve_runner(name)
+    background.add_task(runner)
+    logger.info(f"manual trigger: {name}")
+    return RedirectResponse(url="/", status_code=303)
