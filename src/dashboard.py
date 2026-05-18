@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -25,7 +25,7 @@ from fastapi.templating import Jinja2Templates
 from zoneinfo import ZoneInfo
 
 from .config import settings
-from .db import compute_physio_streak, get_conn
+from .db import compute_physio_streak, get_conn, utc_ago_iso
 from .vault import VaultManager
 
 logger = logging.getLogger(__name__)
@@ -76,7 +76,7 @@ def _recent_messages(limit: int = 12) -> list[dict]:
 
 
 def _heartbeats(hours: int = 24) -> list[dict]:
-    cutoff = (datetime.now(TORONTO) - timedelta(hours=hours)).isoformat()
+    cutoff = utc_ago_iso(hours=hours)
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT ts, decision, reasoning, action_taken FROM heartbeat_log "
@@ -87,7 +87,7 @@ def _heartbeats(hours: int = 24) -> list[dict]:
 
 
 def _triage_buckets(hours: int = 24) -> dict:
-    cutoff = (datetime.now(TORONTO) - timedelta(hours=hours)).isoformat()
+    cutoff = utc_ago_iso(hours=hours)
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT category, needs_reply, sender, subject, vip_reason "
@@ -127,7 +127,7 @@ def _physio_panel() -> dict:
 
 
 def _cost_panel(days: int = 7) -> dict:
-    cutoff = (datetime.now(TORONTO) - timedelta(days=days)).isoformat()
+    cutoff = utc_ago_iso(days=days)
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT capability, SUM(cost_usd) AS cost, COUNT(*) AS calls "

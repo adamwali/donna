@@ -10,11 +10,11 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from ..agent import run_agent
-from ..db import get_conn, log_heartbeat
+from ..db import get_conn, log_heartbeat, utc_ago_iso
 from ..prompts import HEARTBEAT_PROMPT
 from ..tools import strava as strava_tool
 from ..tools import telegram as telegram_tool
@@ -74,7 +74,7 @@ def _gather_context() -> dict:
 
 def _already_surfaced_today() -> bool:
     """Check if heartbeat has surfaced anything in the last 12h."""
-    cutoff = (datetime.now(TORONTO) - timedelta(hours=12)).isoformat()
+    cutoff = utc_ago_iso(hours=12)
     with get_conn() as conn:
         row = conn.execute(
             "SELECT COUNT(*) AS n FROM heartbeat_log "

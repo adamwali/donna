@@ -9,16 +9,32 @@ Each prompt is paired in code with the model it was tuned for. Hard-coded,
 not env-var-driven. See README "Three model tiers" for why.
 """
 
+import time
 from pathlib import Path
 
-# Read profile from vault at runtime so weekly regeneration is picked up
-# without a restart. Cached in-process for 5 min via lru_cache decorator
-# on the caller side (see vault.py).
+# 5-minute in-process cache of adam.md so chat replies don't re-read disk on
+# every turn. Weekly profile regen invalidates by mtime.
+_PROFILE_CACHE: dict = {"path": None, "mtime": 0.0, "expires_at": 0.0, "content": ""}
+_PROFILE_TTL = 300
+
+
 def _load_profile(vault_path: Path) -> str:
     profile = vault_path / "adam.md"
-    if profile.exists():
-        return profile.read_text()
-    return "Profile not yet bootstrapped. Run scripts/bootstrap_vault.py."
+    if not profile.exists():
+        return "Profile not yet bootstrapped. Run scripts/bootstrap_vault.py."
+    now = time.time()
+    mtime = profile.stat().st_mtime
+    if (
+        _PROFILE_CACHE["path"] == profile
+        and _PROFILE_CACHE["mtime"] == mtime
+        and _PROFILE_CACHE["expires_at"] > now
+    ):
+        return _PROFILE_CACHE["content"]
+    content = profile.read_text()
+    _PROFILE_CACHE.update(
+        path=profile, mtime=mtime, content=content, expires_at=now + _PROFILE_TTL
+    )
+    return content
 
 
 # ============================================================================
@@ -139,27 +155,27 @@ Yesterday's Strava activities:
 
 # Output format
 
-A single Telegram message. Use this exact structure:
+A single Telegram message. Use this exact structure (placeholders shown in <angle brackets> are for you to fill in — do NOT include the brackets in your output):
 
 ```
-☀️ {today_dow} {today_iso}
+☀️ <today_dow> <today_iso>
 
 📋 Today
-- [task 1]
-- [task 2]
-- [task 3]
+- <task 1>
+- <task 2>
+- <task 3>
 (max 5, prioritize by due time + P-level)
 
-📬 Inbox ({needs_reply_count} need reply)
-- [VIP/action item 1: from X re Y]
-- [VIP/action item 2]
+📬 Inbox (<needs_reply_count> need reply)
+- <VIP or action item 1: from X re Y>
+- <VIP or action item 2>
 (only show items that need a reply or are VIP. Skip the rest. Max 4.)
 
-💪 Physio: {streak emoji} {streak} day streak. {one-line status}
+💪 Physio: <streak emoji> <streak> day streak. <one-line status>
 
-🚴 Yesterday: {brief Strava summary or "rest day"}
+🚴 Yesterday: <brief Strava summary or "rest day">
 
-{optional: one line of context or a nudge, only if there's something real to say}
+<optional: one line of context or a nudge, only if there's something real to say>
 ```
 
 Rules:
@@ -279,7 +295,7 @@ Rewrite adam.md from scratch. It should be 1–2 pages of markdown. It is inject
 Structure:
 
 ```
-# Adam — current state, week of {week_iso}
+# Adam — current state, week of <week_iso>
 
 ## Identity
 [Job, age, location, fundamentals]

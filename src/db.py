@@ -10,11 +10,14 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator, Optional
+from zoneinfo import ZoneInfo
 
 from .config import settings
+
+TORONTO = ZoneInfo("America/Toronto")
 
 
 SCHEMA = """
@@ -111,7 +114,16 @@ def get_conn() -> Iterator[sqlite3.Connection]:
 
 
 def now_iso() -> str:
+    """UTC ISO timestamp — the canonical form for all `ts` columns."""
     return datetime.now(timezone.utc).isoformat()
+
+
+def utc_ago_iso(*, hours: int = 0, days: int = 0) -> str:
+    """Cutoff string for `WHERE ts >= ?` queries — always UTC so it sorts
+    lexicographically against `now_iso()` writes."""
+    return (
+        datetime.now(timezone.utc) - timedelta(hours=hours, days=days)
+    ).isoformat()
 
 
 # ---------- Typed convenience writers ----------
@@ -194,20 +206,24 @@ def upsert_physio(date_iso: str, sources: dict, notes: str = "") -> None:
 
 
 def compute_physio_streak() -> int:
-    """Count consecutive days ending today with any physio source."""
-    from datetime import date, timedelta
+    """Consecutive days with a logged physio source, ending at the most
+    recent day we've written (typically yesterday, since `physio_check`
+    runs at 6:30am and records the previous day).
+
+    Uses Toronto's calendar date — server time may be UTC.
+    """
     streak = 0
-    cursor = date.today()
+    # Start at yesterday (Toronto) — today's row won't exist until tomorrow's job
+    cursor = (datetime.now(TORONTO) - timedelta(days=1)).date()
     with get_conn() as conn:
         while True:
             row = conn.execute(
                 "SELECT sources_json FROM physio_log WHERE date = ?",
-                (cursor.isoformat(),)
+                (cursor.isoformat(),),
             ).fetchone()
             if not row:
                 break
             sources = json.loads(row["sources_json"])
-            # Any non-empty source counts
             if not any(sources.get(k) for k in ("todoist", "strava")):
                 break
             streak += 1

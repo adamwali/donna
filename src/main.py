@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, Request, HTTPException
+from fastapi.concurrency import run_in_threadpool
 
 from .agent import run_agent
 from .config import settings
@@ -86,8 +87,9 @@ async def telegram_webhook(secret: str, request: Request):
         today_iso=now.date().isoformat(),
     )
 
-    # Run agent
-    result = run_agent(
+    # Run agent off the event loop — the tool loop is blocking I/O
+    result = await run_in_threadpool(
+        run_agent,
         user_message=text,
         system_prompt=system,
         tools=ALL_CUSTOM_TOOLS,

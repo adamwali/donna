@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
 from .config import settings
 
@@ -75,7 +76,7 @@ def start_scheduler() -> None:
     vault = VaultManager(settings.vault_path)
     _scheduler.add_job(
         vault.commit_and_push_if_dirty,
-        CronTrigger(second="*/60"),
+        IntervalTrigger(seconds=60),
         id="vault_sync",
         max_instances=1,
         coalesce=True,

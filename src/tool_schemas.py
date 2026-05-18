@@ -220,8 +220,11 @@ SQLITE_EXECUTE = {
 # Registries
 # ============================================================================
 
+# Chat tools — what the agent sees when replying to a Telegram message.
+# TELEGRAM_SEND is intentionally absent: the reply is already returned via
+# end_turn and sent by the webhook handler. Letting the agent also call
+# telegram_send mid-loop would cause duplicate sends.
 ALL_CUSTOM_TOOLS = [
-    TELEGRAM_SEND,
     TODOIST_ADD_TASK,
     TODOIST_COMPLETE_TASK,
     TODOIST_FIND_TASKS,
@@ -237,9 +240,9 @@ ALL_CUSTOM_TOOLS = [
     SQLITE_EXECUTE,
 ]
 
-# Tools restricted by capability — heartbeat doesn't need write access to most things
+# Tools restricted by capability — heartbeat is a JSON decision call with
+# no tools at all in v1. Defined here for future use.
 HEARTBEAT_TOOLS = [
-    TELEGRAM_SEND,
     TODOIST_FIND_TASKS,
     GMAIL_SEARCH,
     STRAVA_RECENT_ACTIVITIES,

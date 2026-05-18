@@ -17,7 +17,7 @@ import httpx
 
 from ..agent import run_agent
 from ..config import settings
-from ..db import compute_physio_streak, get_conn
+from ..db import compute_physio_streak, get_conn, utc_ago_iso
 from ..prompts import MORNING_BRIEF_PROMPT
 from ..tools import strava as strava_tool
 from ..tools import telegram as telegram_tool
@@ -56,9 +56,7 @@ def _fetch_weather() -> str:
 
 def _render_inbox_summary() -> tuple[str, int, int]:
     """Pull last 24h of triage decisions. Returns (summary, total, needs_reply)."""
-    cutoff = (datetime.now(TORONTO) - timedelta(hours=24)).replace(
-        hour=7, minute=0, second=0, microsecond=0
-    ).isoformat()
+    cutoff = utc_ago_iso(hours=24)
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT sender, subject, category, needs_reply, reasoning, vip_reason "
@@ -74,7 +72,9 @@ def _render_inbox_summary() -> tuple[str, int, int]:
         if not (r["needs_reply"] or r["category"] == "vip"):
             continue
         tag = r["vip_reason"] or r["category"]
-        lines.append(f"- [{tag}] from {r['sender'][:40]} re {r['subject'][:60]}")
+        sender = (r["sender"] or "")[:40]
+        subject = (r["subject"] or "")[:60]
+        lines.append(f"- [{tag}] from {sender} re {subject}")
         if len(lines) >= 6:
             break
     summary = "\n".join(lines) if lines else "(nothing needing a reply)"

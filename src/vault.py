@@ -85,7 +85,7 @@ class VaultManager:
         if ".." in Path(rel_path).parts:
             raise ValueError(f"Refusing path traversal: {rel_path}")
         target = (self.path / rel_path).resolve()
-        if not str(target).startswith(str(self.path)):
+        if not target.is_relative_to(self.path):
             raise ValueError(f"Path escapes vault: {rel_path}")
         return target
 
