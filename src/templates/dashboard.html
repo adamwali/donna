@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="60">
+  <title>Donna · {{ today_dow }} {{ today_iso }}</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #161922;
+      --panel-2: #1c2030;
+      --text: #e6e7ea;
+      --muted: #8a8f9a;
+      --accent: #ffb347;
+      --green: #5ec27f;
+      --red: #e96a6a;
+      --blue: #6ea8fe;
+      --border: #262a36;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 24px; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+    }
+    header h1 { margin: 0; font-size: 28px; }
+    header .meta { color: var(--muted); font-size: 14px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .panel h2 {
+      margin: 0 0 12px 0;
+      font-size: 15px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .panel .count { color: var(--accent); font-size: 13px; }
+    .row { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+    .row:last-child { border-bottom: none; }
+    .row .ts { color: var(--muted); font-size: 12px; }
+    .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+    .pri-1 { color: var(--red); }
+    .pri-2 { color: var(--accent); }
+    .chip {
+      display: inline-block;
+      padding: 1px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      background: var(--panel-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      margin-right: 4px;
+    }
+    .chip.action { color: var(--red); border-color: var(--red); }
+    .chip.vip { color: var(--accent); border-color: var(--accent); }
+    .chip.reservation { color: var(--blue); border-color: var(--blue); }
+    .chip.surface { color: var(--accent); border-color: var(--accent); }
+    .chip.sleep { color: var(--muted); }
+    .msg.in { color: var(--text); }
+    .msg.out { color: var(--blue); }
+    .dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin: 2px; }
+    .dot.done { background: var(--green); }
+    .dot.miss { background: var(--red); opacity: 0.5; }
+    .dot.unknown { background: var(--panel-2); }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    pre { white-space: pre-wrap; word-break: break-word; margin: 4px 0; font-family: inherit; }
+    .streak { font-size: 36px; color: var(--green); font-weight: 600; }
+    .streak-zero { color: var(--muted); }
+    .cost-total { font-size: 24px; color: var(--accent); }
+    .footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 24px; }
+    code { background: var(--panel-2); padding: 1px 5px; border-radius: 3px; font-size: 12px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div>
+    <h1>donna</h1>
+    <div class="meta">{{ today_dow }} · {{ today_iso }} · Toronto</div>
+  </div>
+  <div class="meta">
+    {% if last_heartbeat %}
+      last heartbeat: <span class="chip {{ last_heartbeat.decision }}">{{ last_heartbeat.decision }}</span>
+      at {{ last_heartbeat.ts[11:16] }}
+    {% else %}
+      no heartbeats yet
+    {% endif %}
+    · auto-refresh 60s
+  </div>
+</header>
+
+<div class="grid">
+
+  {# ---------- Today's tasks ---------- #}
+  <div class="panel">
+    <h2>On her radar today <span class="count">{{ tasks|length }}</span></h2>
+    {% if tasks %}
+      {% for t in tasks %}
+        <div class="row">
+          <span class="pri-{{ 5 - (t.priority or 1) }}">●</span>
+          {{ t.content }}
+          {% if t.due %}<span class="ts">· due {{ t.due }}</span>{% endif %}
+          {% if t.project_name %}<span class="chip">{{ t.project_name }}</span>{% endif %}
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">No tasks due today or overdue.</div>
+    {% endif %}
+  </div>
+
+  {# ---------- Physio ---------- #}
+  <div class="panel">
+    <h2>Physio</h2>
+    <div class="streak {% if physio.streak == 0 %}streak-zero{% endif %}">
+      {{ physio.streak }} <span style="font-size: 14px; color: var(--muted);">day streak</span>
+    </div>
+    <div style="margin-top: 12px;">
+      {% for d in physio.days %}
+        <span class="dot {% if d.done %}done{% else %}miss{% endif %}" title="{{ d.date }} — {{ d.notes }}"></span>
+      {% endfor %}
+      {% if not physio.days %}<span class="empty">No physio data yet.</span>{% endif %}
+    </div>
+    <div class="ts" style="margin-top: 8px;">last 14 days · green = logged, dim = missed</div>
+  </div>
+
+  {# ---------- Inbox triage ---------- #}
+  <div class="panel">
+    <h2>Inbox <span class="count">{{ triage.total }} · {{ triage.needs_reply|length }} need reply</span></h2>
+    {% if triage.needs_reply %}
+      {% for e in triage.needs_reply[:8] %}
+        <div class="row">
+          <span class="chip {{ e.category }}">{{ e.vip_reason or e.category }}</span>
+          <strong>{{ e.sender[:30] }}</strong>
+          <div class="ts">{{ e.subject[:80] }}</div>
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">No emails need a reply.</div>
+    {% endif %}
+    {% if triage.by_category %}
+      <div class="ts" style="margin-top: 12px;">
+        {% for cat, items in triage.by_category.items() %}
+          <span class="chip">{{ cat }}: {{ items|length }}</span>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+
+  {# ---------- Heartbeat log ---------- #}
+  <div class="panel">
+    <h2>Heartbeat (24h) <span class="count">{{ heartbeats|length }}</span></h2>
+    {% if heartbeats %}
+      {% for h in heartbeats[:12] %}
+        <div class="row">
+          <span class="chip {{ h.decision }}">{{ h.decision }}</span>
+          <span class="ts">{{ h.ts[11:16] }}</span>
+          <div class="ts">{{ h.reasoning or "" }}</div>
+          {% if h.action_taken %}<pre>{{ h.action_taken }}</pre>{% endif %}
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">No heartbeats logged yet.</div>
+    {% endif %}
+  </div>
+
+  {# ---------- Recent chat ---------- #}
+  <div class="panel">
+    <h2>Recent chat</h2>
+    {% if messages %}
+      {% for m in messages %}
+        <div class="row">
+          <span class="ts">{{ m.ts[11:16] }}</span>
+          <span class="msg {{ m.direction }}"><strong>{{ "you" if m.direction == "in" else "donna" }}:</strong></span>
+          <pre>{{ m.content }}</pre>
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">No messages yet — text the bot to say hi.</div>
+    {% endif %}
+  </div>
+
+  {# ---------- Vault ---------- #}
+  <div class="panel">
+    <h2>Vault</h2>
+    {% for sub, items in vault.items() %}
+      {% if items %}
+        <div class="ts" style="margin: 8px 0 4px 0;">{{ sub }}/</div>
+        {% for it in items[:8] %}
+          <div class="row">
+            <a href="/file/{{ it.path }}">{{ it.name }}</a>
+            <span class="ts">· {{ it.modified[:16] if it.modified else "" }}</span>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endfor %}
+  </div>
+
+  {# ---------- Costs ---------- #}
+  <div class="panel">
+    <h2>API spend (last {{ costs.days }}d)</h2>
+    <div class="cost-total">${{ "%.2f"|format(costs.total) }}</div>
+    {% for r in costs.by_capability %}
+      <div class="row">
+        <span>{{ r.capability }}</span>
+        <span class="ts">· {{ r.calls }} calls · ${{ "%.4f"|format(r.cost or 0) }}</span>
+      </div>
+    {% endfor %}
+    {% if not costs.by_capability %}
+      <div class="empty">No usage logged yet.</div>
+    {% endif %}
+  </div>
+
+  {# ---------- Scheduled jobs ---------- #}
+  <div class="panel">
+    <h2>Scheduled jobs</h2>
+    {% for j in jobs %}
+      <div class="row">
+        <strong>{{ j.id }}</strong>
+        <div class="ts">next: {{ j.next_run[:16] if j.next_run else "—" }}</div>
+      </div>
+    {% endfor %}
+    {% if not jobs %}<div class="empty">Scheduler not running.</div>{% endif %}
+  </div>
+
+</div>
+
+<div class="footer">
+  rendered {{ now_iso }}
+</div>
+
+</div>
+</body>
+</html>

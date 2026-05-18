@@ -1,115 +1,117 @@
 # Donna — build plan
 
-The README is the spec. The BUILD_NOTES is the implementation guide. This file
-is the live punch list: what's done, what's next, and decisions we've taken
-that diverge from the spec.
-
 ## Adjustments from the original spec
 
-- **Project named `donna`** (was `cos-agent` in the notes).
-- **Heartbeat runs hourly**, not every 15 min. Cheaper, and 15 min was
-  overkill given how rarely it would actually surface anything.
-- **Strava is the primary physio signal**, not Todoist. Adam logs every
-  physio session as a Strava activity, so the daily Todoist task is
-  optional supporting evidence at best.
-- **Dashboard homepage at `/`** — a new addition not in the original spec.
-  Single page that shows everything Donna is tracking. Health check moved
-  to `/healthz`.
+- Project renamed `cos-agent` → `donna`.
+- Heartbeat runs hourly, not every 15 min.
+- Strava is the primary physio signal — Adam logs every session there.
+- Dashboard homepage at `/`. Health check moved to `/healthz`.
 
-## Status
+## Status — v1 complete
 
-### Pre-written (scaffold, in repo already)
+### Tool modules (`src/`)
 
-- `src/agent.py` — tool-use loop with cost accounting
-- `src/main.py` — FastAPI app + Telegram webhook
-- `src/scheduler.py` — APScheduler with all cron jobs registered (no-ops
-  until the capability modules exist)
-- `src/config.py` — pydantic-settings env loader
-- `src/db.py` — SQLite schema + helpers
-- `src/prompts.py` — system, heartbeat, morning brief, triage, extraction,
-  weekly regen
-- `src/tool_schemas.py` — Claude tool JSON schemas + tool registries
-- `src/tool_dispatch.py` — dispatch table (imports modules that don't
-  exist yet, so the app currently won't import — that's expected, the
-  next step closes those gaps)
-- `vault_template/adam.md` + empty journal/people/projects/decisions
-- `pyproject.toml`, `Dockerfile`, `fly.toml`, `.env.example`
+- `vault.py` — VaultManager: init from template, git init/remote, append
+  journal in Toronto time, safe read/write/list, hourly commit + push.
+- `tools/telegram.py` — `send(text)` with Markdown fallback to plain on 400.
+- `tools/obsidian.py` — thin wrappers over VaultManager singleton.
+- `tools/sqlite_tool.py` — `query()` (SELECT/WITH only) + `execute()`
+  (INSERT/UPDATE/DELETE only). Hard regex gate so the agent can't cross
+  lanes.
+- `tools/todoist.py` — REST v2 + Sync v9 over httpx. Project name → id
+  cache. `add_task` / `complete_task` / `find_tasks` / `completion_history`.
+- `tools/gmail.py` — google-api-python-client. Refresh-token only (no
+  on-disk cache). `search` + `get_thread` + `list_unread_since` helper for
+  the triage capability. Walks MIME parts, prefers text/plain, falls back
+  to stripped text/html.
+- `tools/strava.py` — access token cache, `recent_activities(days_back, type_filter)`.
 
-### TODO — tool implementations (Weekend 1+2 work)
+### Capabilities (`src/capabilities/`)
 
-- [ ] `src/vault.py` — VaultManager with file ops + Git sync
-- [ ] `src/tools/telegram.py` — `send(text)`
-- [ ] `src/tools/obsidian.py` — thin wrappers over VaultManager
-- [ ] `src/tools/todoist.py` — add / complete / find / completion_history
-- [ ] `src/tools/gmail.py` — search / get_thread
-- [ ] `src/tools/strava.py` — recent_activities with OAuth refresh
-- [ ] `src/tools/sqlite_tool.py` — query / execute with SELECT-vs-write gate
+- `heartbeat.py` — hourly Haiku check. Pulls today's Todoist + recent
+  Strava as cheap context, formats the heartbeat prompt, runs the model
+  with **no tools**, parses JSON, surfaces only if appropriate. Bails if
+  it already surfaced something in the last 12h (anti-spam).
+- `physio_check.py` — writes a `physio_log` row for yesterday from Strava
+  (primary) + Todoist (supporting). `WeightTraining`, `Crossfit`, `Yoga`,
+  `Workout` all count, plus anything with "physio/knee/rehab/stretch/
+  mobility" in the name.
+- `inbox_triage.py` — fetches unread mail since yesterday 7am, classifies
+  each with Haiku, writes to `email_triage`. Skips already-classified
+  messages so a retry doesn't double-charge.
+- `morning_brief.py` — pre-fetches weather (Open-Meteo, no key), tasks,
+  triage summary, physio streak, yesterday's Strava — then one Sonnet
+  call to format the brief, one Telegram send.
+- `nightly_extraction.py` — reads today's journal, runs Opus, writes
+  proposed people/projects updates to `proposals/<date>.json` for review.
 
-### TODO — capabilities (Weekend 3 work)
+### Dashboard (`src/dashboard.py` + `src/templates/`)
 
-- [ ] `src/capabilities/heartbeat.py` — hourly Haiku check, JSON decision
-- [ ] `src/capabilities/inbox_triage.py` — classify overnight email
-- [ ] `src/capabilities/physio_check.py` — Strava-primary, Todoist-secondary
-- [ ] `src/capabilities/morning_brief.py` — pre-fetch + Sonnet synth + send
-- [ ] `src/capabilities/nightly_extraction.py` — Opus on today's journal
-- [ ] (later) weekly profile regen — Opus rewrites `adam.md`
+- HTTP Basic auth — username `donna`, password = `TELEGRAM_WEBHOOK_SECRET`.
+- Auto-refresh every 60s.
+- Panels: today's tasks, physio streak + 14-day strip, inbox triage with
+  needs-reply chips, 24h heartbeat log, recent chat, vault file lists,
+  API spend last 7 days, scheduled jobs.
+- `/file/{path}` renders any vault markdown file as HTML. Path traversal
+  blocked.
 
-### TODO — scripts (one-time setup)
+### Scripts (`scripts/`)
 
-- [ ] `scripts/oauth_gmail.py` — local OAuth flow → refresh token
-- [ ] `scripts/oauth_strava.py` — manual code exchange → refresh token
-- [ ] `scripts/bootstrap_vault.py` — claude.ai memory dump → populated vault
+- `oauth_gmail.py` — runs locally, opens browser, prints refresh token.
+- `oauth_strava.py` — prints authorize URL, you paste the code, prints
+  refresh token.
+- `bootstrap_vault.py` — paste your claude.ai memory dump, Opus
+  organizes it into adam.md + people/* + projects/*, commits and pushes.
 
-### TODO — Donna homepage (new, not in original spec)
+### Verified
 
-A single HTML page at `/` showing live state. Server-rendered with Jinja2,
-no client JS framework. Auto-refresh every 30s with a meta tag.
+- All 16 new Python files parse.
+- App imports cleanly with placeholder env vars.
+- Vault initializes from template, journal append works, git init works.
+- Dashboard renders 200 with auth, 401 without, 401 with bad auth.
+- All 14 tools resolve through the dispatch table.
+- All 5 capability functions are importable and callable.
+- Path traversal blocked on `/file/`.
 
-Sections, top to bottom:
+## How to run locally
 
-1. **Header** — current time (Toronto), "last heartbeat: 23m ago",
-   today's date.
-2. **What's on her radar right now** — pending Todoist tasks for today +
-   overdue, with priority chips. Pulled from Todoist API via cache.
-3. **Recent conversation** — last 10 Telegram messages in/out from the
-   `messages` table, with timestamps.
-4. **Heartbeat log** — last 24h of heartbeat decisions, color-coded
-   sleep vs surface, with reasoning.
-5. **Email triage** — overnight triage from `email_triage` table grouped
-   by category, VIPs/action items flagged.
-6. **Physio** — current streak, last 14 days as a row of green/red dots,
-   last Strava activity.
-7. **Vault** — list of files in `people/` and `projects/` with last-modified
-   timestamps, link to view each (renders the markdown).
-8. **Costs** — last 7 days of API spend by capability, from `api_usage`.
-9. **Scheduled jobs** — next-fire-time for each APScheduler job.
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -e .
 
-Implementation plan:
-- `src/dashboard.py` — Jinja2 templates + FastAPI router mounted at `/`
-- `templates/dashboard.html` — single-file template
-- `static/dashboard.css` — minimal styling, dark mode
-- Lock behind the same `telegram_webhook_secret` (basic-auth or a query
-  param) so it's not publicly readable, since it shows journal contents.
+cp .env.example .env
+# fill in ANTHROPIC_API_KEY + TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID +
+# TELEGRAM_WEBHOOK_SECRET to start; other integrations can be added later
 
-## Build order
+python scripts/oauth_gmail.py    # paste GMAIL_REFRESH_TOKEN into .env
+python scripts/oauth_strava.py   # paste STRAVA_REFRESH_TOKEN into .env
+python scripts/bootstrap_vault.py path/to/claude_ai_dump.md
 
-I'll follow the BUILD_NOTES order with the dashboard as a parallel track:
+uvicorn src.main:app --reload --port 8000
+# Dashboard:  http://localhost:8000/   (basic auth: donna / <webhook_secret>)
+# Health:     http://localhost:8000/healthz
+```
 
-1. **Foundation** — `vault.py`, `tools/telegram.py`, `tools/obsidian.py`,
-   `tools/sqlite_tool.py`. After this, `uvicorn src.main:app` starts
-   cleanly and Telegram chat → reply → journal works.
-2. **Integrations** — Todoist, Gmail, Strava tools + their OAuth scripts.
-3. **Capabilities** — heartbeat, physio, triage, morning brief, nightly.
-4. **Dashboard** — once we have data flowing into SQLite, the homepage
-   becomes useful. Build it after step 2.
-5. **Bootstrap script** — last, after the vault layer is solid.
+Then point Telegram at the webhook:
+```
+https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<public-url>/webhook/<TELEGRAM_WEBHOOK_SECRET>
+```
 
-## Open questions
+For dev use ngrok or Cloudflare Tunnel for the public URL.
 
-- Where to host? Fly.io (`fly.toml` is already wired) or your Mac with
-  Cloudflare Tunnel? Fly is more reliable but ~$8/mo + API costs.
-- Vault Git remote — do you want me to set up a private repo for the vault
-  contents, or leave `VAULT_GIT_REMOTE` empty so it stays server-local
-  for now? Empty is fine for development.
-- Bootstrap dump — when you're ready, paste your claude.ai memory dump
-  into a local file and we'll run `bootstrap_vault.py` against it.
+## What's NOT in v1 (deferred)
+
+- Weekly Sunday 6pm `adam.md` profile regeneration. The scheduler has a
+  commented-out slot for it. Add when journal volume justifies it.
+- Auto-applying nightly extraction proposals. Right now we write JSON
+  proposals; review by hand or extend with a Telegram approval flow.
+- Sending email on Adam's behalf. Gmail is read-only by design.
+- Calendar, iMessage, subscription monitor, voice memos, wearables.
+
+## Open questions for the user
+
+- Hosting: Fly.io (`fly.toml` ready) or Mac + Cloudflare Tunnel?
+- Vault remote: leave `VAULT_GIT_REMOTE` empty for now, or create a
+  private GitHub repo and wire it up so Obsidian on your Mac can pull?
+- Profile bootstrap: have your claude.ai memory dump ready? Once you do,
+  one shell command populates the vault.

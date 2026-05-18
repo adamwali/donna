@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request, HTTPException
 
 from .agent import run_agent
 from .config import settings
+from .dashboard import router as dashboard_router
 from .db import init_db, log_message
 from .prompts import build_system_prompt
 from .scheduler import start_scheduler, shutdown_scheduler
@@ -44,6 +45,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan, title="donna")
+app.include_router(dashboard_router)
 
 
 @app.get("/healthz")
